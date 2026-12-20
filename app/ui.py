@@ -14,6 +14,9 @@ from app.analytics import (
     Row,
     csv_report,
     reconcile,
+    channels,
+    default_period,
+    breakdown,
 )
 from app.demo import DEMO, SCENARIOS, reset, scenario
 from app.importer import import_file
@@ -70,6 +73,174 @@ def table(rows: list[Row]) -> None:
         )
     else:
         st.caption("Нет записей")
+
+
+def share(part: int, whole: int) -> str:
+    if not whole:
+        return "0 %"
+    value = round(100.0 * part / whole, 2)
+    return f"{str(value).replace('.', ',')} %"
+
+
+def conversion_text(leads: int, conversion: object) -> str:
+    if not leads:
+        return "Нет заявок"
+    if conversion == 0:
+        return "0 %"
+    return f"{str(conversion).replace('.', ',')} %"
+
+
+def daily_chart(
+    rows: list[Row], fields: list[str], labels: dict[str, str], colors: list[str]
+) -> alt.Chart:
+    frame = pd.DataFrame(rows)[["day", *fields]].rename(
+        columns={"day": "Дата", **labels}
+    )
+    frame["Дата"] = pd.to_datetime(frame["Дата"])
+    series = frame.melt(id_vars="Дата", var_name="Показатель", value_name="Значение")
+    return (
+        alt.Chart(series)
+        .mark_line(point=True)
+        .encode(
+            x=alt.X("Дата:T", title=None, axis=alt.Axis(format="%d.%m", tickCount=8)),
+            y=alt.Y("Значение:Q", title=None, axis=alt.Axis(tickMinStep=1)),
+            color=alt.Color(
+                "Показатель:N",
+                scale=alt.Scale(range=colors),
+                legend=alt.Legend(orient="bottom", title=None),
+            ),
+            tooltip=[
+                alt.Tooltip("Дата:T", format="%d.%m.%Y"),
+                "Показатель:N",
+                "Значение:Q",
+            ],
+        )
+        .properties(height=220)
+    )
+
+
+def owner() -> None:
+    start0, end0 = default_period()
+    pairs = channels()
+    sources = sorted({row["source"] for row in pairs})
+    start_col, end_col, source_col, account_col = st.columns(4)
+    start = start_col.date_input(
+        "Начало периода (МСК)", start0, format="DD.MM.YYYY", key="owner_start"
+    )
+    end = end_col.date_input(
+        "Конец периода (МСК)", end0, format="DD.MM.YYYY", key="owner_end"
+    )
+    source_label = source_col.selectbox(
+        "Источник", ["Все", *sources], key="owner_source"
+    )
+    source = None if source_label == "Все" else source_label
+    accounts = sorted(
+        {row["account"] for row in pairs if source is None or row["source"] == source}
+    )
+    account_label = account_col.selectbox(
+        "Кабинет",
+        ["Все", *accounts] if source else ["Все"],
+        key=f"owner_account_{source or 'all'}",
+        disabled=source is None,
+    )
+    account = None if source is None or account_label == "Все" else account_label
+    if not isinstance(start, date) or not isinstance(end, date) or start > end:
+        st.warning("Проверьте даты")
+        return
+    rows = report(start, end, source=source, account=account)
+    stats = totals(rows)
+    if not any(stats.values()):
+        st.info(
+            "За период нет событий в сводке. Загрузите файл в разделе «Импорт» или выберите демонстрационный сценарий."
+        )
+    first = st.columns(4)
+    first[0].metric("Заявки", str(stats["leads"]))
+    first[1].metric("Брони с предоплатой", str(stats["prepayments"]))
+    first[2].metric("Домо-ночи с предоплатой", str(stats["nights"]))
+    if stats["leads"]:
+        first[3].metric(
+            "Доля заявок с оплатой",
+            conversion_text(stats["leads"], stats["conversion"]),
+        )
+    else:
+        first[3].markdown("Доля заявок с оплатой")
+        first[3].markdown(":material/info: **Нет заявок**")
+    second = st.columns(2)
+    second[0].metric("Брони", str(stats["bookings"]))
+    second[1].metric("Отмены до оплаты", str(stats["cancellations"]))
+    st.caption(
+        "Домо-ночи учитываются в день первой предоплаты и не показывают фактическую загрузку домов."
+    )
+    st.divider()
+    sales, volume = st.columns(2, gap="large")
+    sales.subheader("Заявки и брони с предоплатой")
+    sales.altair_chart(
+        daily_chart(
+            rows,
+            ["leads", "prepayments"],
+            {"leads": "Заявки", "prepayments": "Брони с предоплатой"},
+            ["#63869a", "#236858"],
+        ),
+        width="stretch",
+    )
+    volume.subheader("Домо-ночи с предоплатой")
+    volume.altair_chart(
+        daily_chart(
+            rows,
+            ["nights"],
+            {"nights": "Домо-ночи с предоплатой"},
+            ["#a66636"],
+        ),
+        width="stretch",
+    )
+    st.caption("Графики считают события по дате самого события.")
+    st.subheader("Воронка заявок")
+    cohort = funnel(start, end, source, account)
+    leads = int(cohort["leads"] or 0)
+    booked = int(cohort["booked"] or 0)
+    converted = int(cohort["converted"] or 0)
+    funnel_cols = st.columns(3)
+    for col, label, value in zip(
+        funnel_cols,
+        ["Заявки", "Есть бронь", "Есть бронь с предоплатой"],
+        [leads, booked, converted],
+    ):
+        col.metric(label, str(value))
+        col.caption(share(value, leads) if leads else "Нет заявок")
+        col.progress(value / max(leads, 1))
+    left, right = st.columns(2)
+    left.metric("Пока без брони", str(leads - booked))
+    right.metric("Есть бронь, пока без учтённой предоплаты", str(booked - converted))
+    st.caption(
+        "Воронка берет заявки выбранного периода и смотрит их брони и оплаты за всю доступную историю."
+    )
+    if account is None:
+        st.subheader("Кабинеты" if source else "Источники")
+        grouped = breakdown(
+            report(
+                start,
+                end,
+                "account" if source else "source",
+                source=source,
+            ),
+            *(("source", "account") if source else ("source",)),
+        )
+        if grouped:
+            view = []
+            for row in grouped:
+                item = {
+                    names[key]: row[key]
+                    for key in (("source", "account") if source else ("source",))
+                }
+                item["Заявки"] = row["leads"]
+                item["Заявки с оплатой"] = row["converted"]
+                item["Конверсия, %"] = conversion_text(row["leads"], row["conversion"])
+                item["Брони с предоплатой"] = row["prepayments"]
+                item["Домо-ночи с предоплатой"] = row["nights"]
+                view.append(item)
+            st.dataframe(pd.DataFrame(view), hide_index=True, width="stretch")
+        else:
+            st.caption("Нет записей")
 
 
 def summary() -> None:
@@ -272,7 +443,7 @@ def quality() -> None:
 
 st.sidebar.header("На Краю Земли")
 st.sidebar.caption("Глэмпинг  /  Москва · UTC+3")
-pages = {"Сводка": summary, "Импорт": imports}
+pages = {"Владельцу": owner, "Сводка": summary, "Импорт": imports}
 if DEMO:
     pages["Сценарии"] = demos
 pages.update({"Путь клиента": journey, "Качество данных": quality})

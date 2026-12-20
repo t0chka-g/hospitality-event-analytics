@@ -1,8 +1,9 @@
 from decimal import Decimal, ROUND_HALF_UP
 import csv
 import io
+from calendar import monthrange
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 from sqlalchemy import text, Connection
 from app.db import engine, ROOT
@@ -18,12 +19,32 @@ def query(sql: str, *, conn: Connection | None = None, **params: Any) -> list[Ro
     return [dict(row) for row in conn.execute(text(sql), params).mappings()]
 
 
+def check_scope(source: str | None, account: str | None) -> None:
+    if account is not None and source is None:
+        raise ValueError("Кабинет задается вместе с источником")
+
+
 def report(
-    start: date, end: date, grouping: str = "all", *, conn: Connection | None = None
+    start: date,
+    end: date,
+    grouping: str = "all",
+    *,
+    conn: Connection | None = None,
+    source: str | None = None,
+    account: str | None = None,
 ) -> list[Row]:
     if start > end or grouping not in {"all", "source", "account"}:
         raise ValueError("Проверьте период и группировку")
-    return query(REPORT, conn=conn, start=start, end=end, grouping=grouping)
+    check_scope(source, account)
+    return query(
+        REPORT,
+        conn=conn,
+        start=start,
+        end=end,
+        grouping=grouping,
+        source=source,
+        account=account,
+    )
 
 
 def csv_report(rows: Sequence[Row]) -> bytes:
@@ -135,12 +156,58 @@ def trace(lead: int) -> list[Row]:
     )
 
 
-def funnel(start: date, end: date) -> Row:
+def funnel(
+    start: date,
+    end: date,
+    source: str | None = None,
+    account: str | None = None,
+) -> Row:
+    check_scope(source, account)
     return query(
         """SELECT count(DISTINCT l.id) leads,count(DISTINCT s.lead_id) booked,
        count(DISTINCT s.lead_id) FILTER (WHERE s.sold) converted
        FROM events l LEFT JOIN sales s ON l.id=s.lead_id
-       WHERE l.kind='lead' AND (l.occurred_at AT TIME ZONE 'Europe/Moscow')::date BETWEEN :start AND :end""",
+       WHERE l.kind='lead' AND (l.occurred_at AT TIME ZONE 'Europe/Moscow')::date BETWEEN :start AND :end
+         AND (CAST(:source AS text) IS NULL OR l.source=:source)
+         AND (CAST(:account AS text) IS NULL OR l.account=:account)""",
         start=start,
         end=end,
+        source=source,
+        account=account,
     )[0]
+
+
+def channels() -> list[Row]:
+    return query("SELECT source, account FROM accounts ORDER BY source, account")
+
+
+def default_period() -> tuple[date, date]:
+    last = query(
+        """SELECT max((occurred_at AT TIME ZONE 'Europe/Moscow')::date) AS day
+        FROM events WHERE kind IN ('lead','booking','payment','cancel')"""
+    )[0]["day"]
+    if last is None:
+        return date(2026, 12, 1), date(2026, 12, 31)
+    if isinstance(last, datetime):
+        last = last.date()
+    start = last.replace(day=1)
+    return start, last.replace(day=monthrange(last.year, last.month)[1])
+
+
+def breakdown(rows: list[Row], *keys: str) -> list[Row]:
+    grouped: dict[tuple[Any, ...], Row] = {}
+    for row in rows:
+        key = tuple(row[name] for name in keys)
+        item = grouped.setdefault(
+            key, {name: row[name] for name in keys} | dict.fromkeys(COUNTS, 0)
+        )
+        for name in COUNTS:
+            item[name] += row[name]
+    result = []
+    for item in grouped.values():
+        if any(item[name] for name in COUNTS):
+            item["conversion"] = (
+                None if not item["leads"] else totals([item])["conversion"]
+            )
+            result.append(item)
+    return result

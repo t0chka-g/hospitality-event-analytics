@@ -1,7 +1,10 @@
 -- :start и :end включительно, :grouping = all | source | account.
+-- :source и :account необязательны; кабинет задается только вместе с источником.
 WITH bookings AS (
     SELECT lead_id, source, account, booked_at, sold, paid_at, canceled_at, nights
     FROM sales
+    WHERE (CAST(:source AS text) IS NULL OR source = :source)
+      AND (CAST(:account AS text) IS NULL OR account = :account)
 ), converted_leads AS (
     SELECT DISTINCT lead_id FROM bookings WHERE sold
 ), facts (ts, source, account, leads, bookings, prepayments, nights, cancellations, converted) AS (
@@ -10,6 +13,8 @@ WITH bookings AS (
            CASE WHEN c.lead_id IS NULL THEN 0 ELSE 1 END
     FROM events l LEFT JOIN converted_leads c ON c.lead_id = l.id
     WHERE l.kind = 'lead'
+      AND (CAST(:source AS text) IS NULL OR l.source = :source)
+      AND (CAST(:account AS text) IS NULL OR l.account = :account)
     UNION ALL
     SELECT booked_at, source, account, 0, 1, 0, 0, 0, 0 FROM bookings
     UNION ALL

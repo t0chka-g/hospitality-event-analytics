@@ -5,6 +5,7 @@ import io
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -16,7 +17,15 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app import db
-from app.analytics import csv_report, reconcile, report
+from app.analytics import (
+    breakdown,
+    csv_report,
+    default_period,
+    funnel,
+    reconcile,
+    report,
+    totals,
+)
 from app.domain import Event
 from app.importer import InjectedFailure, import_file
 
@@ -111,6 +120,7 @@ def test_empty(tmp_path):
     assert result["position"] == result["accepted"] == 0
     assert [r["day"] for r in report(DAY, NEXT)] == [DAY, NEXT]
     assert all(r["conversion"] == r["nights"] == 0 for r in report(DAY, NEXT))
+    assert default_period() == (date(2026, 12, 1), date(2026, 12, 31))
 
 
 def test_invalid_lines_and_conflicts_are_audited(tmp_path):
@@ -349,4 +359,56 @@ def test_invalid_period_cannot_mutate_existing_state(tmp_path):
         import_file(path, start=NEXT, end=DAY)
     with pytest.raises(ValueError):
         report(NEXT, DAY)
+    with pytest.raises(ValueError):
+        report(DAY, DAY, account="1")
+    with pytest.raises(ValueError):
+        funnel(DAY, DAY, account="1")
     assert scalar("SELECT count(*) FROM runs") == 0
+
+
+def test_owner_filters_match_period_totals(tmp_path):
+    rows = [
+        VISIT,
+        LEAD,
+        BOOK,
+        FIRST | {"occurred_at": "2026-12-21T20:59:00Z"},
+        LEAD | {"source": "site", "account": "3", "external_id": "F1", "parent": None},
+        LEAD | {"external_id": "43", "occurred_at": "2026-12-20T19:02:00Z"},
+        BOOK | {"external_id": "B3", "parent": "43"},
+        CANCEL | {"external_id": "C3", "parent": "B3"},
+    ]
+    import_file(write(tmp_path, rows))
+    stats = totals(report(DAY, NEXT))
+    assert (stats["leads"], stats["converted"], stats["conversion"]) == (
+        3,
+        1,
+        Decimal("33.33"),
+    )
+    assert (stats["prepayments"], stats["cancellations"]) == (1, 1)
+    assert funnel(DAY, DAY)["converted"] == 1
+    assert report(DAY, DAY)[0]["prepayments"] == 0
+    paid_next = report(NEXT, NEXT)[0]
+    assert (paid_next["leads"], paid_next["prepayments"], paid_next["nights"]) == (
+        0,
+        1,
+        3,
+    )
+    site = totals(report(DAY, NEXT, source="site"))
+    assert (site["leads"], site["prepayments"], site["conversion"]) == (1, 0, 0)
+    vk = totals(report(DAY, NEXT, source="vk", account="1"))
+    assert (vk["leads"], vk["prepayments"], vk["nights"], vk["cancellations"]) == (
+        2,
+        1,
+        3,
+        1,
+    )
+    grouped = {
+        row["source"]: row for row in breakdown(report(DAY, NEXT, "source"), "source")
+    }
+    assert grouped["vk"]["leads"] == 2
+    assert grouped["site"]["conversion"] == 0
+    empty = totals(report(date(2026, 1, 1), date(2026, 1, 31)))
+    assert empty["leads"] == empty["prepayments"] == 0
+    assert funnel(date(2026, 1, 1), date(2026, 1, 31))["leads"] == 0
+    assert default_period() == (date(2026, 12, 1), date(2026, 12, 31))
+    assert funnel(DAY, DAY, "vk", "1")["converted"] == 1
