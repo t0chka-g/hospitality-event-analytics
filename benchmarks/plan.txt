@@ -1,0 +1,128 @@
+Sort  (cost=55193.57..55209.15 rows=6231 width=148) (actual time=804.575..805.413 rows=31 loops=1)
+  Sort Key: (('2026-12-01'::date + i.i)), daily.source, daily.account
+  Sort Method: quicksort  Memory: 27kB
+  Buffers: shared hit=27518, temp read=1720 written=844
+  CTE bookings
+    ->  Subquery Scan on sales  (cost=29424.32..38430.69 rows=1293 width=49) (actual time=354.035..493.345 rows=60073 loops=1)
+          Buffers: shared hit=20872, temp read=406 written=406
+          ->  Merge Left Join  (cost=29424.32..38417.76 rows=1293 width=97) (actual time=354.033..485.831 rows=60073 loops=1)
+                Merge Cond: ((b.source = events_1.source) AND (b.account = events_1.account) AND (b.external_id = events_1.parent))
+                Buffers: shared hit=20872, temp read=406 written=406
+                ->  Gather Merge  (cost=18566.93..20325.20 rows=1293 width=78) (actual time=220.707..276.797 rows=60073 loops=1)
+                      Workers Planned: 2
+                      Workers Launched: 2
+                      Buffers: shared hit=14136
+                      ->  Merge Left Join  (cost=17566.90..19175.93 rows=539 width=78) (actual time=204.561..225.569 rows=20024 loops=3)
+                            Merge Cond: ((b.source = events.source) AND (b.account = events.account) AND (b.external_id = events.parent))
+                            Buffers: shared hit=14136
+                            ->  Sort  (cost=17566.48..17567.83 rows=539 width=70) (actual time=204.194..205.575 rows=20024 loops=3)
+                                  Sort Key: b.source, b.account, b.external_id
+                                  Sort Method: quicksort  Memory: 3241kB
+                                  Buffers: shared hit=13330
+                                  Worker 0:  Sort Method: quicksort  Memory: 2341kB
+                                  Worker 1:  Sort Method: quicksort  Memory: 2355kB
+                                  ->  Parallel Hash Join  (cost=8757.49..17542.03 rows=539 width=70) (actual time=30.979..88.861 rows=20024 loops=3)
+                                        Hash Cond: ((l.source = b.source) AND (l.account = b.account) AND (l.external_id = b.parent))
+                                        Buffers: shared hit=13320
+                                        ->  Parallel Seq Scan on events l  (cost=0.00..8317.66 rows=41301 width=58) (actual time=0.059..21.571 rows=33333 loops=3)
+                                              Filter: (kind = 'lead'::text)
+                                              Rows Removed by Filter: 73655
+                                              Buffers: shared hit=6646
+                                        ->  Parallel Hash  (cost=8317.66..8317.66 rows=25133 width=100) (actual time=30.691..30.692 rows=20024 loops=3)
+                                              Buckets: 65536  Batches: 1  Memory Usage: 8576kB
+                                              Buffers: shared hit=6646
+                                              ->  Parallel Seq Scan on events b  (cost=0.00..8317.66 rows=25133 width=100) (actual time=0.048..16.412 rows=20024 loops=3)
+                                                    Filter: (kind = 'booking'::text)
+                                                    Rows Removed by Filter: 86964
+                                                    Buffers: shared hit=6646
+                            ->  GroupAggregate  (cost=0.42..1399.17 rows=11707 width=58) (actual time=0.337..9.682 rows=11988 loops=3)
+                                  Group Key: events.source, events.account, events.parent
+                                  Buffers: shared hit=806
+                                  ->  Index Only Scan using children on events  (cost=0.42..1163.67 rows=11843 width=58) (actual time=0.301..3.511 rows=11988 loops=3)
+                                        Index Cond: (kind = 'cancel'::text)
+                                        Heap Fetches: 0
+                                        Buffers: shared hit=806
+                ->  Unique  (cost=10857.39..17226.17 rows=48769 width=104) (actual time=133.275..176.383 rows=36342 loops=1)
+                      Buffers: shared hit=6736, temp read=406 written=406
+                      ->  Gather Merge  (cost=10857.39..16840.85 rows=51375 width=104) (actual time=133.273..165.966 rows=50923 loops=1)
+                            Workers Planned: 2
+                            Workers Launched: 2
+                            Buffers: shared hit=6736, temp read=406 written=406
+                            ->  Sort  (cost=9857.37..9910.88 rows=21406 width=104) (actual time=101.908..103.905 rows=16974 loops=3)
+                                  Sort Key: events_1.source, events_1.account, events_1.parent, events_1.occurred_at, events_1.external_id
+                                  Sort Method: external merge  Disk: 3248kB
+                                  Buffers: shared hit=6736, temp read=406 written=406
+                                  Worker 0:  Sort Method: quicksort  Memory: 1467kB
+                                  Worker 1:  Sort Method: quicksort  Memory: 2218kB
+                                  ->  Parallel Seq Scan on events events_1  (cost=0.00..8317.66 rows=21406 width=104) (actual time=0.059..15.719 rows=16974 loops=3)
+                                        Filter: (kind = 'payment'::text)
+                                        Rows Removed by Filter: 90014
+                                        Buffers: shared hit=6646
+  CTE daily
+    ->  HashAggregate  (cost=15855.83..15858.83 rows=200 width=116) (actual time=804.360..804.374 rows=31 loops=1)
+          Group Key: (("*SELECT* 1_1".occurred_at AT TIME ZONE 'Europe/Moscow'::text))::date
+          Batches: 1  Memory Usage: 40kB
+          Buffers: shared hit=16337, temp read=1720 written=844
+          ->  Result  (cost=42.01..14076.00 rows=101705 width=28) (actual time=563.223..770.856 rows=208403 loops=1)
+                Buffers: shared hit=16337, temp read=1720 written=844
+                ->  Append  (cost=42.01..12550.42 rows=101705 width=32) (actual time=563.210..699.102 rows=208403 loops=1)
+                      Buffers: shared hit=16337, temp read=1720 written=844
+                      ->  Subquery Scan on "*SELECT* 1_1"  (cost=42.01..11951.43 rows=99123 width=32) (actual time=563.209..650.724 rows=100000 loops=1)
+                            Buffers: shared hit=16337, temp read=406 written=843
+                            ->  Hash Left Join  (cost=42.01..10960.20 rows=99123 width=96) (actual time=563.208..640.914 rows=100000 loops=1)
+                                  Hash Cond: (l_1.id = bookings_1.lead_id)
+                                  Buffers: shared hit=16337, temp read=406 written=843
+                                  ->  Seq Scan on events l_1  (cost=0.00..10657.99 rows=99123 width=16) (actual time=0.037..38.629 rows=100000 loops=1)
+                                        Filter: (kind = 'lead'::text)
+                                        Rows Removed by Filter: 220966
+                                        Buffers: shared hit=6646
+                                  ->  Hash  (cost=33.93..33.93 rows=646 width=8) (actual time=563.154..563.156 rows=36342 loops=1)
+                                        Buckets: 65536 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 1932kB
+                                        Buffers: shared hit=9691, temp read=406 written=843
+                                        ->  HashAggregate  (cost=27.47..33.93 rows=646 width=8) (actual time=554.011..558.900 rows=36342 loops=1)
+                                              Group Key: bookings_1.lead_id
+                                              Batches: 1  Memory Usage: 3089kB
+                                              Buffers: shared hit=9691, temp read=406 written=843
+                                              ->  CTE Scan on bookings bookings_1  (cost=0.00..25.86 rows=646 width=8) (actual time=354.065..538.506 rows=36342 loops=1)
+                                                    Filter: sold
+                                                    Rows Removed by Filter: 23731
+                                                    Buffers: shared hit=9691, temp read=406 written=843
+                      ->  CTE Scan on bookings  (cost=0.00..25.86 rows=1293 width=32) (actual time=0.046..10.682 rows=60073 loops=1)
+                            Buffers: temp read=438 written=1
+                      ->  Subquery Scan on "*SELECT* 3"  (cost=0.00..32.32 rows=646 width=32) (actual time=0.012..14.036 rows=36342 loops=1)
+                            Buffers: temp read=438
+                            ->  CTE Scan on bookings bookings_2  (cost=0.00..25.86 rows=646 width=96) (actual time=0.010..10.216 rows=36342 loops=1)
+                                  Filter: sold
+                                  Rows Removed by Filter: 23731
+                                  Buffers: temp read=438
+                      ->  Subquery Scan on "*SELECT* 4"  (cost=0.00..32.29 rows=643 width=32) (actual time=0.007..8.136 rows=11988 loops=1)
+                            Buffers: temp read=438
+                            ->  CTE Scan on bookings bookings_3  (cost=0.00..25.86 rows=643 width=96) (actual time=0.006..7.200 rows=11988 loops=1)
+                                  Filter: ((NOT sold) AND (canceled_at IS NOT NULL))
+                                  Rows Removed by Filter: 48085
+                                  Buffers: temp read=438
+  ->  Hash Right Join  (cost=195.78..511.33 rows=6231 width=148) (actual time=804.511..804.553 rows=31 loops=1)
+        Hash Cond: ((d.day = ('2026-12-01'::date + i.i)) AND (COALESCE(d.source, ''::text) = COALESCE(daily.source, ''::text)) AND (COALESCE(d.account, ''::text) = COALESCE(daily.account, ''::text)))
+        Buffers: shared hit=16337, temp read=1720 written=844
+        ->  CTE Scan on daily d  (cost=0.00..4.00 rows=200 width=116) (actual time=0.000..0.003 rows=31 loops=1)
+        ->  Hash  (cost=86.73..86.73 rows=6231 width=68) (actual time=804.461..804.464 rows=31 loops=1)
+              Buckets: 8192  Batches: 1  Memory Usage: 66kB
+              Buffers: shared hit=16337, temp read=1720 written=844
+              ->  Nested Loop  (cost=6.02..86.73 rows=6231 width=68) (actual time=804.412..804.428 rows=31 loops=1)
+                    Buffers: shared hit=16337, temp read=1720 written=844
+                    ->  Function Scan on generate_series i  (cost=0.00..0.31 rows=31 width=4) (actual time=0.009..0.012 rows=31 loops=1)
+                    ->  Materialize  (cost=6.02..9.04 rows=201 width=64) (actual time=25.948..25.949 rows=1 loops=31)
+                          Buffers: shared hit=16337, temp read=1720 written=844
+                          ->  HashAggregate  (cost=6.02..8.03 rows=201 width=64) (actual time=804.395..804.398 rows=1 loops=1)
+                                Group Key: daily.source, daily.account
+                                Batches: 1  Memory Usage: 40kB
+                                Buffers: shared hit=16337, temp read=1720 written=844
+                                ->  Append  (cost=0.00..5.01 rows=201 width=64) (actual time=804.366..804.387 rows=32 loops=1)
+                                      Buffers: shared hit=16337, temp read=1720 written=844
+                                      ->  CTE Scan on daily  (cost=0.00..4.00 rows=200 width=64) (actual time=804.365..804.382 rows=31 loops=1)
+                                            Buffers: shared hit=16337, temp read=1720 written=844
+                                      ->  Result  (cost=0.00..0.01 rows=1 width=64) (actual time=0.001..0.001 rows=1 loops=1)
+Planning:
+  Buffers: shared hit=6
+Planning Time: 1.724 ms
+Execution Time: 807.629 ms
