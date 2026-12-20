@@ -1,0 +1,13 @@
+[tool.mypy]
+python_version="3.12"
+check_untyped_defs=true
+disallow_untyped_defs=true
+[[tool.mypy.overrides]]
+module=["pandas.*"]
+ignore_missing_imports=true
+
+[tool.coverage.run]
+source=["app"]
+omit=["app/__main__.py","app/ui.py","app/benchmark.py"]
+[tool.pytest.ini_options]
+pythonpath=["."]

@@ -1,0 +1,9 @@
+.venv/
+.env
+__pycache__/
+.*_cache/
+.hypothesis/
+.coverage*
+generated/
+plan-*.txt
+.mypy_cache

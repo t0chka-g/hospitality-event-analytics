@@ -1,0 +1,12 @@
+SQLAlchemy==2.0.45
+alembic==1.17.2
+psycopg[binary]==3.2.13
+pydantic==2.12.5
+pytest==8.4.2
+hypothesis==6.148.7
+Faker==38.2.0
+testcontainers[postgres]==4.13.3
+streamlit==1.52.2
+ruff==0.14.10
+mypy==1.19.1
+pytest-cov==7.0.0
