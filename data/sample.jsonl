@@ -1,0 +1,11 @@
+{"v": 1, "kind": "lead", "source": "vk", "account": "1", "external_id": "42", "occurred_at": "2026-12-20T10:00:00+03:00"}
+{"v": 1, "kind": "lead", "source": "vk", "account": "1", "external_id": "42", "occurred_at": "2026-12-20T10:00:00+03:00"}
+{"v": 1, "kind": "lead", "source": "vk", "account": "2", "external_id": "42", "occurred_at": "2026-12-20T10:05:00+03:00"}
+{"v": 1, "kind": "lead", "source": "site", "account": "3", "external_id": "F1", "occurred_at": "2026-12-20T10:10:00+03:00", "parent": "V1"}
+{"v": 1, "kind": "visit", "source": "site", "account": "3", "external_id": "V1", "occurred_at": "2026-12-20T10:08:00+03:00"}
+{"v": 1, "kind": "booking", "source": "vk", "account": "1", "external_id": "B1", "occurred_at": "2026-12-20T10:20:00+03:00", "parent": "42", "nights": 2}
+{"v": 1, "kind": "payment", "source": "vk", "account": "1", "external_id": "P1", "occurred_at": "2026-12-20T10:30:00+03:00", "parent": "B1"}
+{"v": 1, "kind": "payment", "source": "vk", "account": "1", "external_id": "P1", "occurred_at": "2026-12-20T10:30:00+03:00", "parent": "B1"}
+{"v": 1, "kind": "payment", "source": "vk", "account": "1", "external_id": "P2", "occurred_at": "2026-12-20T11:00:00+03:00", "parent": "B1"}
+{"v": 1, "kind": "booking", "source": "vk", "account": "2", "external_id": "B2", "occurred_at": "2026-12-20T11:10:00+03:00", "parent": "42", "nights": 3}
+{"v": 1, "kind": "cancel", "source": "vk", "account": "2", "external_id": "C2", "occurred_at": "2026-12-20T11:30:00+03:00", "parent": "B2"}
